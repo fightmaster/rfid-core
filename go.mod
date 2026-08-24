@@ -1,3 +1,3 @@
-module gitlab.com/fightmaster1/rfid-core
+module github.com/fightmaster/rfid-core
 
 go 1.24

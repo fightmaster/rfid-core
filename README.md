@@ -5,6 +5,10 @@ of truth for reader TCP protocols. Extracted verbatim from rfid-hub's
 `internal/tcp`, `internal/ingest` and `internal/telemetry` so that desktop and
 server products stop duplicating parsers.
 
+Canonical Go module path: `github.com/fightmaster/rfid-core`. Consumers must
+pin an immutable semantic tag; local `replace ../rfid-core` directives are for
+unreleased development only and must not be used by release builds.
+
 ## Packages
 
 - `tcp` — TCP listeners and protocol adapters (Feibot JSON stream with
@@ -49,3 +53,10 @@ delivery paths must retain the same `id`.
 `origin_sequence` remains optional while direct reader/hub producers migrate.
 It is required by higher-level contracts once a producer claims durable outbound
 journal semantics.
+
+## Release
+
+`v0.1.0` is the first immutable module release with observation-origin v1.
+Every push runs formatting, unit, vet, static analysis, vulnerability, race and
+build checks. A matching semantic tag additionally publishes a source archive
+and verified `SHA256SUMS` through GitHub Releases.

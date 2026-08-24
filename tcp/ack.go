@@ -1,6 +1,6 @@
 package tcp
 
-import "gitlab.com/fightmaster1/rfid-core/ingest"
+import "github.com/fightmaster/rfid-core/ingest"
 
 func ackBytes(mode AckMode, event ingest.Event) []byte {
 	switch mode {

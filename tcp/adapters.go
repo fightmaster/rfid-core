@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"gitlab.com/fightmaster1/rfid-core/ingest"
-	"gitlab.com/fightmaster1/rfid-core/telemetry"
+	"github.com/fightmaster/rfid-core/ingest"
+	"github.com/fightmaster/rfid-core/telemetry"
 )
 
 type ChronoEventsBoardAdapter struct{}
