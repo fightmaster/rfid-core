@@ -56,7 +56,9 @@ journal semantics.
 
 ## Release
 
-`v0.1.0` is the first immutable module release with observation-origin v1.
+`v0.1.1` is the accepted immutable module release with observation-origin v1
+and deterministic TCP connection shutdown on context cancellation. `v0.1.0`
+is retained but must not be promoted because its exact Go 1.24 race gate failed.
 Every push runs formatting, unit, vet, static analysis, vulnerability, race and
 build checks. A matching semantic tag additionally publishes a source archive
 and verified `SHA256SUMS` through GitHub Releases.

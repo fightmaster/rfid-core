@@ -63,6 +63,9 @@ func ServeListener(ctx context.Context, cfg ListenerConfig, pipeline *ingest.Pip
 	if cfg.Adapter == nil {
 		return errors.New("adapter is required")
 	}
+	if strings.ContainsRune(cfg.Host, '\x00') || strings.ContainsRune(cfg.Port, '\x00') {
+		return errors.New("listener host and port must not contain NUL")
+	}
 	if cfg.MaxLineLenBytes <= 0 {
 		cfg.MaxLineLenBytes = defaultMaxLineLenBytes
 	}
@@ -177,7 +180,10 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 	go func() {
 		select {
 		case <-connCtx.Done():
-			_ = conn.SetReadDeadline(time.Now())
+			// Cancellation ends the connection lifecycle. Closing is stronger
+			// than advancing only the read deadline: it also unblocks a pending
+			// write and behaves deterministically under race instrumentation.
+			_ = conn.Close()
 		case <-done:
 		}
 	}()

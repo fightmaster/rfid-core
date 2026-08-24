@@ -3,12 +3,28 @@ package tcp
 import (
 	"context"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/fightmaster/rfid-core/ingest"
 	"github.com/fightmaster/rfid-core/telemetry"
 )
+
+func TestServeListenerRejectsNULAddressBeforeNetListen(t *testing.T) {
+	pipeline := ingest.NewPipeline(&noopPublisherForTelemetry{}, 1, 4, time.Second)
+	defer pipeline.Close()
+
+	err := ServeListener(context.Background(), ListenerConfig{
+		Name:    "invalid-address",
+		Host:    "127.0.0.1\x00ignored",
+		Port:    "3333",
+		Adapter: ChronoEventsBoardAdapter{},
+	}, pipeline)
+	if err == nil || !strings.Contains(err.Error(), "must not contain NUL") {
+		t.Fatalf("ServeListener() error = %v, want explicit NUL rejection", err)
+	}
+}
 
 func TestServeListenerStopsOnContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

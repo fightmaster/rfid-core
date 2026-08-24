@@ -15,15 +15,18 @@ func TestModuleReleaseIsSourceAddressed(t *testing.T) {
 	}
 
 	version := strings.TrimSpace(readRepositoryFile(t, "VERSION"))
-	if version != "0.1.0" {
-		t.Fatalf("VERSION = %q, want 0.1.0", version)
+	if version != "0.1.1" {
+		t.Fatalf("VERSION = %q, want 0.1.1", version)
 	}
 
 	workflow := readRepositoryFile(t, ".github/workflows/quality.yml")
 	for _, required := range []string{
 		"go test ./...",
 		"go test -race ./...",
+		"vulnerability:",
+		"go-version: 1.26.7",
 		"govulncheck ./...",
+		"needs: [quality, vulnerability]",
 		"test \"${GITHUB_REF_NAME}\" = \"v$(tr -d '[:space:]' < VERSION)\"",
 		"git archive",
 		"sha256sum -c SHA256SUMS",
