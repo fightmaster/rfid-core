@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fightmaster/rfid-core/ingest"
-	"github.com/fightmaster/rfid-core/telemetry"
+	"gitlab.com/fightmaster1/rfid-core/ingest"
+	"gitlab.com/fightmaster1/rfid-core/telemetry"
 )
 
 func TestServeListenerRejectsNULAddressBeforeNetListen(t *testing.T) {

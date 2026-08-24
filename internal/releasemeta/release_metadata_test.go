@@ -10,27 +10,27 @@ import (
 
 func TestModuleReleaseIsSourceAddressed(t *testing.T) {
 	goMod := readRepositoryFile(t, "go.mod")
-	if !strings.HasPrefix(goMod, "module github.com/fightmaster/rfid-core\n") {
-		t.Fatalf("go.mod does not use the published GitHub module path: %q", strings.SplitN(goMod, "\n", 2)[0])
+	if !strings.HasPrefix(goMod, "module gitlab.com/fightmaster1/rfid-core\n") {
+		t.Fatalf("go.mod does not use the canonical GitLab module path: %q", strings.SplitN(goMod, "\n", 2)[0])
 	}
 
 	version := strings.TrimSpace(readRepositoryFile(t, "VERSION"))
-	if version != "0.1.1" {
-		t.Fatalf("VERSION = %q, want 0.1.1", version)
+	if version != "0.2.0" {
+		t.Fatalf("VERSION = %q, want 0.2.0", version)
 	}
 
-	workflow := readRepositoryFile(t, ".github/workflows/quality.yml")
+	workflow := readRepositoryFile(t, ".gitlab-ci.yml")
 	for _, required := range []string{
 		"go test ./...",
 		"go test -race ./...",
-		"vulnerability:",
-		"go-version: 1.26.7",
+		"image: golang:1.26.7",
 		"govulncheck ./...",
 		"needs: [quality, vulnerability]",
-		"test \"${GITHUB_REF_NAME}\" = \"v$(tr -d '[:space:]' < VERSION)\"",
+		"test \"$CI_COMMIT_TAG\" = \"v$VERSION\"",
 		"git archive",
 		"sha256sum -c SHA256SUMS",
-		"gh release create",
+		"Security/SAST.gitlab-ci.yml",
+		"Security/Secret-Detection.gitlab-ci.yml",
 	} {
 		if !strings.Contains(workflow, required) {
 			t.Fatalf("release workflow missing %q", required)

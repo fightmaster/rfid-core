@@ -5,7 +5,7 @@ of truth for reader TCP protocols. Extracted verbatim from rfid-hub's
 `internal/tcp`, `internal/ingest` and `internal/telemetry` so that desktop and
 server products stop duplicating parsers.
 
-Canonical Go module path: `github.com/fightmaster/rfid-core`. Consumers must
+Canonical Go module path: `gitlab.com/fightmaster1/rfid-core`. Consumers must
 pin an immutable semantic tag; local `replace ../rfid-core` directives are for
 unreleased development only and must not be used by release builds.
 
@@ -56,9 +56,11 @@ journal semantics.
 
 ## Release
 
-`v0.1.1` is the accepted immutable module release with observation-origin v1
-and deterministic TCP connection shutdown on context cancellation. `v0.1.0`
-is retained but must not be promoted because its exact Go 1.24 race gate failed.
-Every push runs formatting, unit, vet, static analysis, vulnerability, race and
-build checks. A matching semantic tag additionally publishes a source archive
-and verified `SHA256SUMS` through GitHub Releases.
+`v0.2.0` is the first canonical GitLab module release with observation-origin
+v1 and deterministic TCP connection shutdown on context cancellation. The
+GitHub-only `v0.1.x` tags remain historical and must not be used by new
+consumers because their declared module path names the former host.
+
+Every GitLab push runs formatting, unit, vet, static analysis, vulnerability,
+race, SAST and secret-detection checks. A matching semantic tag additionally
+publishes a source archive and verified `SHA256SUMS` as immutable CI artifacts.
