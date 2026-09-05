@@ -1,19 +1,67 @@
-# You can override the included template(s) by including variable overrides
-# SAST customization: https://docs.gitlab.com/user/application_security/sast/#available-cicd-variables
-# Secret Detection customization: https://docs.gitlab.com/user/application_security/secret_detection/pipeline/configure/
-# Dependency Scanning customization: https://docs.gitlab.com/user/application_security/dependency_scanning/dependency_scanning_sbom/#customizing-analyzer-behavior
-# Container Scanning customization: https://docs.gitlab.com/user/application_security/container_scanning/#customizing-analyzer-behavior
-# Note that environment variables can be set in several places
-# See https://docs.gitlab.com/ci/variables/#cicd-variable-precedence
+image: golang:1.24.13
+
 stages:
-- test
-- secret-detection
-sast:
-  stage: test
-include:
-- template: Security/SAST.gitlab-ci.yml
-- template: Security/Secret-Detection.gitlab-ci.yml
+  - test
+  - security
+  - secret-detection
+  - release
+
 variables:
+  GOTOOLCHAIN: local
+  GOCACHE: "$CI_PROJECT_DIR/.cache/go-build"
+  GOMODCACHE: "$CI_PROJECT_DIR/.cache/go-mod"
   SECRET_DETECTION_ENABLED: 'true'
-secret_detection:
-  stage: secret-detection
+
+cache:
+  key: "go-$CI_PROJECT_ID-$CI_COMMIT_REF_SLUG"
+  paths:
+    - .cache/go-build
+    - .cache/go-mod
+
+quality:
+  stage: test
+  before_script:
+    - go version
+    - go install honnef.co/go/tools/cmd/staticcheck@v0.6.1
+  script:
+    - test -z "$(gofmt -l .)"
+    - go test ./...
+    - go vet ./...
+    - $(go env GOPATH)/bin/staticcheck ./...
+    - go test -race ./...
+    - go build ./...
+
+vulnerability:
+  image: golang:1.26.7
+  stage: security
+  variables:
+    GOTOOLCHAIN: local
+  before_script:
+    - go version
+    - go install golang.org/x/vuln/cmd/govulncheck@v1.1.4
+  script:
+    - $(go env GOPATH)/bin/govulncheck ./...
+
+release_source:
+  stage: release
+  needs: [quality, vulnerability]
+  rules:
+    - if: '$CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/'
+  script:
+    - VERSION="$(tr -d '[:space:]' < VERSION)"
+    - test "$CI_COMMIT_TAG" = "v$VERSION"
+    - SHORT_SHA="$(printf '%s' "$CI_COMMIT_SHA" | cut -c1-12)"
+    - ARTIFACT="rfid-core-$VERSION-$SHORT_SHA.tar.gz"
+    - git archive --format=tar.gz --prefix="rfid-core-$VERSION/" -o "$ARTIFACT" "$CI_COMMIT_SHA"
+    - sha256sum "$ARTIFACT" > SHA256SUMS
+    - sha256sum -c SHA256SUMS
+  artifacts:
+    name: "rfid-core-$CI_COMMIT_TAG-$CI_COMMIT_SHORT_SHA"
+    paths:
+      - rfid-core-*.tar.gz
+      - SHA256SUMS
+    expire_in: never
+
+include:
+  - template: Security/SAST.gitlab-ci.yml
+  - template: Security/Secret-Detection.gitlab-ci.yml

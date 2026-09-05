@@ -1,93 +1,88 @@
-# Rfid Core
+# rfid-core
 
+Shared RFID ingest primitives for the chrono timing stack — the single source
+of truth for reader TCP protocols. Originally extracted from rfid-hub, it now
+also owns its bounded JSON framing, connection admission and shutdown/ACK
+protections. Desktop and server consumers must not keep private parser copies.
 
+Canonical Go module path: `gitlab.com/fightmaster1/rfid-core`. Consumers must
+pin an immutable semantic tag; local `replace ../rfid-core` directives are for
+unreleased development only and must not be used by release builds.
 
-## Getting started
+## Packages
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+- `tcp` — TCP listeners and protocol adapters (Feibot JSON stream with
+  heartbeats, MyRace Nano, ChronoEvents board), ACK modes, backpressure-aware
+  connection handling. Zero infrastructure dependencies: events go to any
+  `ingest.Publisher`.
+- `ingest` — the `Event` DTO (cross-system idempotency id
+  `md5(board+epc+timeMs+ant)`), bounded `Pipeline`, concurrency limiter.
+- `telemetry` — listener counters and Feibot heartbeat registry.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Consumers
 
-## Add your files
+- **chrono-desk** — offline race-day desktop (publishes into SQLite).
+- **rfid-hub** — on-site hub (publishes into Redis Streams), with a narrow
+  application adapter from environment configuration to `tcp.ListenerConfig`.
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+## Reader transport v1
 
-```
-cd existing_repo
-git remote add origin https://gitlab.com/fightmaster1/rfid-core.git
-git branch -M main
-git push -uf origin main
-```
+Task: CHR-ARC-003. Canonical contract:
+`chrono-docs/contracts/reader-transport.md`.
 
-## Integrate with your tools
+- JSON objects/arrays are framed before decoding. Oversized or malformed input
+  cannot accumulate an unbounded decoder buffer or nested recovery readers.
+  The default frame limit is 10,240 bytes plus at most 65,536 bytes lookahead.
+- `ListenerConfig.MaxConnections` defaults to 1,024 when non-positive. Rejected
+  connections increment `ConnRejectedTotal`; slots return when handlers exit.
+- Cancellation stops admission/reads and allows already admitted publication
+  and ACK to drain for one 250 ms window per connection. Only successful
+  publication receives a data ACK, in input order. Expiry closes the socket,
+  including a blocked ACK write; an unconfirmed read remains retryable.
+- The JSON/ID/OK/none and heartbeat wire formats, deterministic observation IDs
+  and origin fields remain unchanged. Sink durability is defined by the
+  consumer's `Publisher`, not by queue admission.
+- `rfidcore.Version` and `ReaderTransportVersion` identify the actual embedded
+  library in consumer diagnostics and are checked against release metadata.
 
-* [Set up project integrations](https://gitlab.com/fightmaster1/rfid-core/-/settings/integrations)
+## Toolchain floor
 
-## Collaborate with your team
+`go 1.24` — chrono-desk ships to a Big Sur MacBook and Go 1.25+ drops
+macOS 11. Do not raise without checking chrono-desk's pin
+(its CLAUDE.md, "Go pinned" section).
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+## Observation origin envelope
 
-## Test and Deploy
+`ingest.Event` supports additive origin metadata for the cross-project timing
+contract:
 
-Use the built-in continuous integration in GitLab.
+- `observation_version` — currently `1` (`ObservationVersion1`);
+- `capture_source_id` — stable physical/logical capture source;
+- `origin_system` — producer family such as `stopwatch`, `rfid-hub` or
+  `chrono-desk`;
+- `origin_instance_id` — stable installation/device instance;
+- `origin_sequence` — optional monotonic local journal sequence.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+All fields use `omitempty`. A legacy event therefore keeps its old JSON shape,
+and mixed-version consumers may ignore the new keys. Origin metadata never
+participates in deterministic observation ID generation: retries and alternate
+delivery paths must retain the same `id`.
 
-***
+`origin_sequence` remains optional while direct reader/hub producers migrate.
+It is required by higher-level contracts once a producer claims durable outbound
+journal semantics.
 
-# Editing this README
+## Release
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+`v0.3.0` unifies the Hub reader safeguards and preserves the core's NUL-address
+validation and bounded cancellation. Both consumers pin this immutable module
+release; no application data migration is required.
 
-## Suggestions for a good README
+`v0.2.0` was the first canonical GitLab module release with observation-origin
+v1 and deterministic TCP connection shutdown on context cancellation. The
+GitHub-only `v0.1.x` tags remain historical and must not be used by new
+consumers because their declared module path names the former host.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Every GitLab push runs formatting, unit, vet, static analysis, vulnerability,
+race, SAST and secret-detection checks. A matching semantic tag additionally
+publishes a source archive and verified `SHA256SUMS` as immutable CI artifacts.
