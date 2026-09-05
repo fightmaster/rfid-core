@@ -38,6 +38,7 @@ type ListenerCounters struct {
 	ActiveConnections      atomic.Int64
 	State                  atomic.Int64
 	AcceptFailuresTotal    atomic.Int64
+	ConnRejectedTotal      atomic.Int64
 	ReceivedTotal          atomic.Int64
 	ParseFailuresTotal     atomic.Int64
 	PublishSuccessTotal    atomic.Int64
@@ -57,6 +58,7 @@ type ListenerSnapshot struct {
 	StateCode              int64
 	StateName              string
 	AcceptFailuresTotal    int64
+	ConnRejectedTotal      int64
 	ReceivedTotal          int64
 	ParseFailuresTotal     int64
 	PublishSuccessTotal    int64
@@ -170,6 +172,7 @@ func (r *Registry) Snapshot() []ListenerSnapshot {
 			StateCode:              int64(state),
 			StateName:              state.String(),
 			AcceptFailuresTotal:    counters.AcceptFailuresTotal.Load(),
+			ConnRejectedTotal:      counters.ConnRejectedTotal.Load(),
 			ReceivedTotal:          counters.ReceivedTotal.Load(),
 			ParseFailuresTotal:     counters.ParseFailuresTotal.Load(),
 			PublishSuccessTotal:    counters.PublishSuccessTotal.Load(),

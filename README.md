@@ -1,9 +1,9 @@
 # rfid-core
 
 Shared RFID ingest primitives for the chrono timing stack — the single source
-of truth for reader TCP protocols. Extracted verbatim from rfid-hub's
-`internal/tcp`, `internal/ingest` and `internal/telemetry` so that desktop and
-server products stop duplicating parsers.
+of truth for reader TCP protocols. Originally extracted from rfid-hub, it now
+also owns its bounded JSON framing, connection admission and shutdown/ACK
+protections. Desktop and server consumers must not keep private parser copies.
 
 Canonical Go module path: `gitlab.com/fightmaster1/rfid-core`. Consumers must
 pin an immutable semantic tag; local `replace ../rfid-core` directives are for
@@ -22,10 +22,28 @@ unreleased development only and must not be used by release builds.
 ## Consumers
 
 - **chrono-desk** — offline race-day desktop (publishes into SQLite).
-- **rfid-hub** — on-site hub (publishes into Redis Streams). Migration:
-  replace `internal/tcp|ingest|telemetry` imports with this module; the only
-  API difference is that `tcp.NewListenerConfig(config.ListenerConfig, …)`
-  stayed in the hub (it depends on the hub's env config).
+- **rfid-hub** — on-site hub (publishes into Redis Streams), with a narrow
+  application adapter from environment configuration to `tcp.ListenerConfig`.
+
+## Reader transport v1
+
+Task: CHR-ARC-003. Canonical contract:
+`chrono-docs/contracts/reader-transport.md`.
+
+- JSON objects/arrays are framed before decoding. Oversized or malformed input
+  cannot accumulate an unbounded decoder buffer or nested recovery readers.
+  The default frame limit is 10,240 bytes plus at most 65,536 bytes lookahead.
+- `ListenerConfig.MaxConnections` defaults to 1,024 when non-positive. Rejected
+  connections increment `ConnRejectedTotal`; slots return when handlers exit.
+- Cancellation stops admission/reads and allows already admitted publication
+  and ACK to drain for one 250 ms window per connection. Only successful
+  publication receives a data ACK, in input order. Expiry closes the socket,
+  including a blocked ACK write; an unconfirmed read remains retryable.
+- The JSON/ID/OK/none and heartbeat wire formats, deterministic observation IDs
+  and origin fields remain unchanged. Sink durability is defined by the
+  consumer's `Publisher`, not by queue admission.
+- `rfidcore.Version` and `ReaderTransportVersion` identify the actual embedded
+  library in consumer diagnostics and are checked against release metadata.
 
 ## Toolchain floor
 
@@ -56,7 +74,11 @@ journal semantics.
 
 ## Release
 
-`v0.2.0` is the first canonical GitLab module release with observation-origin
+`v0.3.0` unifies the Hub reader safeguards and preserves the core's NUL-address
+validation and bounded cancellation. Both consumers pin this immutable module
+release; no application data migration is required.
+
+`v0.2.0` was the first canonical GitLab module release with observation-origin
 v1 and deterministic TCP connection shutdown on context cancellation. The
 GitHub-only `v0.1.x` tags remain historical and must not be used by new
 consumers because their declared module path names the former host.

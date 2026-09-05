@@ -2,9 +2,7 @@ package tcp
 
 import (
 	"bufio"
-	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"time"
 
@@ -14,6 +12,7 @@ import (
 
 const defaultMaxLineLenBytes = 10240
 const defaultReadWriteTimeout = 2 * time.Second
+const defaultMaxConnections = 1024
 
 type AckMode string
 
@@ -52,6 +51,7 @@ type ListenerConfig struct {
 	ReadTimeout     time.Duration
 	WriteTimeout    time.Duration
 	MaxInFlight     int
+	MaxConnections  int
 	Metrics         *telemetry.Registry
 }
 
@@ -67,26 +67,18 @@ func DefaultAdapters() AdapterRegistry {
 
 func decodeJSONStream(reader io.Reader, maxMessageLen int64, handle func([]byte) bool) error {
 	r := bufio.NewReaderSize(reader, 65536)
-	dec := json.NewDecoder(r)
+	if maxMessageLen <= 0 {
+		maxMessageLen = defaultMaxLineLenBytes
+	}
 	for {
-		var raw json.RawMessage
-		if err := dec.Decode(&raw); err != nil {
-			var synErr *json.SyntaxError
-			if !errors.As(err, &synErr) {
-				return err
-			}
-			// Recover bytes the decoder pre-fetched but didn't consume, then
-			// skip past the non-JSON content (e.g. a device echoing "ok\n").
-			leftover, _ := io.ReadAll(dec.Buffered())
-			r = bufio.NewReaderSize(io.MultiReader(bytes.NewReader(leftover), r), 65536)
-			if skipErr := skipToJSONStart(r); skipErr != nil {
-				return skipErr
-			}
-			dec = json.NewDecoder(r)
-			continue
+		raw, err := readJSONValue(r, maxMessageLen)
+		if err != nil {
+			return err
 		}
-		if maxMessageLen > 0 && int64(len(raw)) > maxMessageLen {
-			return io.ErrShortBuffer
+		if !json.Valid(raw) {
+			// Drop one bounded malformed frame, without retaining prior errors
+			// or nesting readers during recovery from device echoes/junk.
+			continue
 		}
 		if !handle(raw) {
 			return nil
@@ -94,15 +86,74 @@ func decodeJSONStream(reader io.Reader, maxMessageLen int64, handle func([]byte)
 	}
 }
 
-// skipToJSONStart discards bytes until '{' or '[' is found (left unread).
-func skipToJSONStart(r *bufio.Reader) error {
+// readJSONValue frames objects/arrays before JSON decoding, so malformed input
+// cannot make json.Decoder allocate an unbounded value or recovery-reader chain.
+func readJSONValue(r *bufio.Reader, limit int64) ([]byte, error) {
+	var b byte
+	var err error
 	for {
-		b, err := r.ReadByte()
+		b, err = r.ReadByte()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if b == '{' || b == '[' {
-			return r.UnreadByte()
+			break
 		}
 	}
+	buf := make([]byte, 0, 256)
+	buf = append(buf, b)
+	depth := 1
+	inString := false
+	escaped := false
+	for {
+		b, err = r.ReadByte()
+		if err != nil {
+			return nil, err
+		}
+		buf = append(buf, b)
+		if int64(len(buf)) > limit {
+			return nil, io.ErrShortBuffer
+		}
+		if inString {
+			switch {
+			case escaped:
+				escaped = false
+			case b == '\\':
+				escaped = true
+			case b == '"':
+				inString = false
+			}
+			continue
+		}
+		switch b {
+		case '"':
+			inString = true
+		case '{', '[':
+			depth++
+		case '}', ']':
+			depth--
+			if depth == 0 {
+				return buf, nil
+			}
+		}
+	}
+}
+
+func withListenerDefaults(cfg ListenerConfig) ListenerConfig {
+	if cfg.MaxLineLenBytes <= 0 {
+		cfg.MaxLineLenBytes = defaultMaxLineLenBytes
+	}
+	if cfg.ReadTimeout <= 0 {
+		cfg.ReadTimeout = defaultReadWriteTimeout
+	}
+	if cfg.WriteTimeout <= 0 {
+		cfg.WriteTimeout = defaultReadWriteTimeout
+	}
+	if cfg.MaxInFlight <= 0 {
+		cfg.MaxInFlight = 1
+	}
+	if cfg.MaxConnections <= 0 {
+		cfg.MaxConnections = defaultMaxConnections
+	}
+	return cfg
 }

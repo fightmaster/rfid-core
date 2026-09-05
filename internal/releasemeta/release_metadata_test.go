@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"gitlab.com/fightmaster1/rfid-core"
 )
 
 func TestModuleReleaseIsSourceAddressed(t *testing.T) {
@@ -15,8 +17,11 @@ func TestModuleReleaseIsSourceAddressed(t *testing.T) {
 	}
 
 	version := strings.TrimSpace(readRepositoryFile(t, "VERSION"))
-	if version != "0.2.0" {
-		t.Fatalf("VERSION = %q, want 0.2.0", version)
+	if version != "0.3.0" {
+		t.Fatalf("VERSION = %q, want 0.3.0", version)
+	}
+	if version != rfidcore.Version || rfidcore.ReaderTransportVersion != 1 {
+		t.Fatalf("VERSION = %q, embedded reader version=%q contract=%d", version, rfidcore.Version, rfidcore.ReaderTransportVersion)
 	}
 
 	workflow := readRepositoryFile(t, ".gitlab-ci.yml")

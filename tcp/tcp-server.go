@@ -66,18 +66,7 @@ func ServeListener(ctx context.Context, cfg ListenerConfig, pipeline *ingest.Pip
 	if strings.ContainsRune(cfg.Host, '\x00') || strings.ContainsRune(cfg.Port, '\x00') {
 		return errors.New("listener host and port must not contain NUL")
 	}
-	if cfg.MaxLineLenBytes <= 0 {
-		cfg.MaxLineLenBytes = defaultMaxLineLenBytes
-	}
-	if cfg.ReadTimeout <= 0 {
-		cfg.ReadTimeout = defaultReadWriteTimeout
-	}
-	if cfg.WriteTimeout <= 0 {
-		cfg.WriteTimeout = defaultReadWriteTimeout
-	}
-	if cfg.MaxInFlight <= 0 {
-		cfg.MaxInFlight = 1
-	}
+	cfg = withListenerDefaults(cfg)
 	counters := listenerCounters(cfg)
 	if counters != nil {
 		counters.SetState(telemetry.ListenerStateStarting)
@@ -105,6 +94,7 @@ func ServeListener(ctx context.Context, cfg ListenerConfig, pipeline *ingest.Pip
 	}()
 
 	var wg sync.WaitGroup
+	connSlots := make(chan struct{}, cfg.MaxConnections)
 	go func() {
 		<-ctx.Done()
 		if counters != nil {
@@ -137,9 +127,20 @@ func ServeListener(ctx context.Context, cfg ListenerConfig, pipeline *ingest.Pip
 			continue
 		}
 
+		select {
+		case connSlots <- struct{}{}:
+		default:
+			if counters != nil {
+				counters.ConnRejectedTotal.Add(1)
+			}
+			_ = conn.Close()
+			continue
+		}
+
 		wg.Add(1)
 		go func(conn net.Conn) {
 			defer wg.Done()
+			defer func() { <-connSlots }()
 			HandleConnWithContext(ctx, conn, cfg, pipeline)
 		}(conn)
 	}
@@ -170,45 +171,35 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	cfg = withListenerDefaults(cfg)
 	connCtx, cancelConn := context.WithCancel(ctx)
 	remoteAddr := conn.RemoteAddr().String()
 	counters := listenerCounters(cfg)
 	if counters != nil {
 		counters.ActiveConnections.Add(1)
 	}
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-connCtx.Done():
-			// Cancellation ends the connection lifecycle. Closing is stronger
-			// than advancing only the read deadline: it also unblocks a pending
-			// write and behaves deterministically under race instrumentation.
-			_ = conn.Close()
-		case <-done:
-		}
-	}()
+	_ = conn.SetReadDeadline(time.Now().Add(cfg.ReadTimeout))
+	_ = conn.SetWriteDeadline(time.Now().Add(cfg.WriteTimeout))
+	drainCtx, finishDrain := startConnectionDrain(connCtx, conn)
 	pendingResults := make(chan pendingPublish, cfg.MaxInFlight)
 	var pendingWG sync.WaitGroup
 	pendingWG.Add(1)
 	go func() {
 		defer pendingWG.Done()
-		drainPublishResults(connCtx, conn, cfg, counters, remoteAddr, pendingResults)
+		drainPublishResults(drainCtx, conn, cfg, counters, remoteAddr, pendingResults)
 	}()
 	defer func() {
-		close(done)
 		cancelConn()
-		_ = conn.Close()
 		close(pendingResults)
 		pendingWG.Wait()
+		finishDrain()
 		if counters != nil {
 			counters.ActiveConnections.Add(-1)
 		}
 	}()
 
-	_ = conn.SetReadDeadline(time.Now().Add(cfg.ReadTimeout))
-	_ = conn.SetWriteDeadline(time.Now().Add(cfg.WriteTimeout))
 	if streamAdapter, ok := cfg.Adapter.(JSONStreamAdapter); ok && streamAdapter.UseJSONStream() {
-		handleJSONStream(connCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults)
+		handleJSONStream(connCtx, drainCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults)
 		return
 	}
 
@@ -232,7 +223,7 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 			counters.ReceivedTotal.Add(1)
 		}
 
-		if !processInput(connCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults, []byte(input)) {
+		if !processInput(connCtx, drainCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults, []byte(input)) {
 			return
 		}
 
@@ -248,7 +239,7 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 	}
 }
 
-func handleJSONStream(ctx context.Context, conn net.Conn, cfg ListenerConfig, pipeline *ingest.Pipeline, counters *telemetry.ListenerCounters, remoteAddr string, pendingResults chan<- pendingPublish) {
+func handleJSONStream(ctx, drainCtx context.Context, conn net.Conn, cfg ListenerConfig, pipeline *ingest.Pipeline, counters *telemetry.ListenerCounters, remoteAddr string, pendingResults chan<- pendingPublish) {
 	err := decodeJSONStream(conn, cfg.MaxLineLenBytes, func(raw []byte) bool {
 		if ctx.Err() != nil {
 			return false
@@ -256,7 +247,7 @@ func handleJSONStream(ctx context.Context, conn net.Conn, cfg ListenerConfig, pi
 		if counters != nil {
 			counters.ReceivedTotal.Add(1)
 		}
-		ok := processInput(ctx, conn, cfg, pipeline, counters, remoteAddr, pendingResults, raw)
+		ok := processInput(ctx, drainCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults, raw)
 		resetReadDeadline(conn, cfg.ReadTimeout)
 		return ok
 	})
@@ -276,7 +267,7 @@ func handleJSONStream(ctx context.Context, conn net.Conn, cfg ListenerConfig, pi
 	logListenerError(cfg.Name, remoteAddr, stage, err)
 }
 
-func processInput(ctx context.Context, conn net.Conn, cfg ListenerConfig, pipeline *ingest.Pipeline, counters *telemetry.ListenerCounters, remoteAddr string, pendingResults chan<- pendingPublish, input []byte) bool {
+func processInput(ctx, drainCtx context.Context, conn net.Conn, cfg ListenerConfig, pipeline *ingest.Pipeline, counters *telemetry.ListenerCounters, remoteAddr string, pendingResults chan<- pendingPublish, input []byte) bool {
 	messages, err := parseAdapterMessages(cfg.Adapter, input)
 	if err != nil {
 		if counters != nil {
@@ -287,6 +278,9 @@ func processInput(ctx context.Context, conn net.Conn, cfg ListenerConfig, pipeli
 	}
 
 	for _, message := range messages {
+		if ctx.Err() != nil {
+			return false
+		}
 		if message.FeibotHeartbeat != nil {
 			recordFeibotHeartbeat(cfg, *message.FeibotHeartbeat)
 		}
@@ -300,7 +294,7 @@ func processInput(ctx context.Context, conn net.Conn, cfg ListenerConfig, pipeli
 			}
 
 			select {
-			case <-ctx.Done():
+			case <-drainCtx.Done():
 				return false
 			case pendingResults <- pendingPublish{
 				event:       message.Event,
@@ -314,7 +308,7 @@ func processInput(ctx context.Context, conn net.Conn, cfg ListenerConfig, pipeli
 		}
 		if len(message.AckOverride) > 0 {
 			select {
-			case <-ctx.Done():
+			case <-drainCtx.Done():
 				return false
 			case pendingResults <- pendingPublish{
 				ackOverride: message.AckOverride,
