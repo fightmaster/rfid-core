@@ -1,5 +1,9 @@
 # rfid-core
 
+CI checks formatting only for tracked Go sources. Its `.cache` build/module
+directories are excluded from Git status and from the formatting input; cached
+third-party parser fixtures are not part of this module's quality gate.
+
 Shared RFID ingest primitives for the chrono timing stack — the single source
 of truth for reader TCP protocols. Originally extracted from rfid-hub, it now
 also owns its bounded JSON framing, connection admission and shutdown/ACK
