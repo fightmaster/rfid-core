@@ -18,12 +18,17 @@ unreleased development only and must not be used by release builds.
 - `ingest` — the `Event` DTO (cross-system idempotency id
   `md5(board+epc+timeMs+ant)`), bounded `Pipeline`, concurrency limiter.
 - `telemetry` — listener counters and Feibot heartbeat registry.
+- `edge` — owned observation v1 validation, encoding and scoped ACKs, independent
+  of vendor reader formats and receiver storage/authorization.
 
 ## Consumers
 
 - **chrono-desk** — offline race-day desktop (publishes into SQLite).
 - **rfid-hub** — on-site hub (publishes into Redis Streams), with a narrow
   application adapter from environment configuration to `tcp.ListenerConfig`.
+- **feibot-sidecar** — durable source capture/fan-out, including direct plate.
+- **rfid-sync** — central edge validation/admission from Redis, without duplicating
+  the codec. Application-specific source grants and SQL remain in that service.
 
 ## Reader transport v1
 
@@ -128,6 +133,14 @@ It is required by higher-level contracts once a producer claims durable outbound
 journal semantics.
 
 ## Release
+
+`0.4.0` is the prepared, **unpublished** CHR-SIDE-002 candidate in this branch.
+It contains edge observation v1, bounded raw-frame/batch capture, shared identity
+helpers and the shared line sender described above. Reader transport remains v1;
+native formats/ports and the Go 1.24 floor are unchanged. Updating `VERSION`
+and the embedded identity does not publish a module or enable field senders.
+Receiver-first adoption and immutable dependency verification are required before
+deployment. The installed `v0.3.0` release is not changed by these local sources.
 
 `v0.3.0` unifies the Hub reader safeguards and preserves the core's NUL-address
 validation and bounded cancellation. Both consumers pin this immutable module

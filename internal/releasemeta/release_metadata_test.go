@@ -17,8 +17,8 @@ func TestModuleReleaseIsSourceAddressed(t *testing.T) {
 	}
 
 	version := strings.TrimSpace(readRepositoryFile(t, "VERSION"))
-	if version != "0.3.0" {
-		t.Fatalf("VERSION = %q, want 0.3.0", version)
+	if version != "0.4.0" {
+		t.Fatalf("VERSION = %q, want 0.4.0", version)
 	}
 	if version != rfidcore.Version || rfidcore.ReaderTransportVersion != 1 {
 		t.Fatalf("VERSION = %q, embedded reader version=%q contract=%d", version, rfidcore.Version, rfidcore.ReaderTransportVersion)
