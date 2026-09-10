@@ -60,6 +60,11 @@ type ListenerConfig struct {
 	// An error closes the connection. Raw readers must use AckModeNone.
 	FrameHandler    func(context.Context, []byte) error
 	FrameJSONStream bool
+	// FrameBatchHandler is the NDJSON-only alternative for atomic raw capture.
+	// It receives up to 100 already-buffered complete lines, without waiting
+	// for more input to fill a batch. It must persist before returning and honor
+	// cancellation. An error closes the connection; raw input has no ACK.
+	FrameBatchHandler func(context.Context, [][]byte) error
 }
 
 type AdapterRegistry map[string]Adapter

@@ -55,6 +55,15 @@ skipping failed persistence. The callback must honor cancellation and copy bytes
 when retaining them. NDJSON is the default; `FrameJSONStream` enables the bounded
 JSON stream framer. Native readers and their ACK contracts are unchanged.
 
+`FrameBatchHandler` is an opt-in NDJSON-only alternative, mutually exclusive
+with `FrameHandler`. It groups at most 100 already-buffered complete lines and
+flushes before waiting for more bytes, so sparse input has no batching delay.
+The callback persists the whole batch before returning; failure closes input
+without ACK. Frame-size/connection limits and cancellation still apply. Each
+frame counts separately in received/publish counters; publish duration measures
+the batch. The transport owns no SQL or clock policy. Raw input still has no
+pre-commit replay guarantee; batching does not strengthen that boundary.
+
 The new source API is development-only until a new immutable module is released;
 it does not change the installed v0.3.0. Canonical extension contract:
 `chrono-docs/contracts/reader-transport.md`.

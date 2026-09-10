@@ -200,6 +200,10 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 		}
 	}()
 
+	if cfg.FrameBatchHandler != nil {
+		handleRawBatches(connCtx, conn, cfg, counters, remoteAddr)
+		return
+	}
 	streamAdapter, stream := cfg.Adapter.(JSONStreamAdapter)
 	if cfg.FrameJSONStream || (stream && streamAdapter.UseJSONStream()) {
 		handleJSONStream(connCtx, drainCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults)
@@ -339,7 +343,13 @@ func processInput(ctx, drainCtx context.Context, conn net.Conn, cfg ListenerConf
 }
 
 func validateInput(cfg ListenerConfig, pipeline *ingest.Pipeline) error {
-	if cfg.FrameHandler != nil {
+	if cfg.FrameHandler != nil && cfg.FrameBatchHandler != nil {
+		return errors.New("choose a single raw frame handler")
+	}
+	if cfg.FrameBatchHandler != nil && cfg.FrameJSONStream {
+		return errors.New("raw batch handler supports NDJSON only")
+	}
+	if cfg.FrameHandler != nil || cfg.FrameBatchHandler != nil {
 		if cfg.Adapter != nil || pipeline != nil {
 			return errors.New("frame handler cannot be combined with adapter or pipeline")
 		}
