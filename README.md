@@ -45,6 +45,20 @@ Task: CHR-ARC-003. Canonical contract:
 - `rfidcore.Version` and `ReaderTransportVersion` identify the actual embedded
   library in consumer diagnostics and are checked against release metadata.
 
+## Unreleased raw-frame extension (CHR-SIDE-002)
+
+`tcp.ListenerConfig.FrameHandler` reuses the same connection cap, deadlines and
+framing for time-only reader input without fabricating a normalized Event. It
+replaces Adapter/pipeline, requires `AckModeNone`, and is synchronous: commit the
+raw capture before returning. A handler error stops the connection instead of
+skipping failed persistence. The callback must honor cancellation and copy bytes
+when retaining them. NDJSON is the default; `FrameJSONStream` enables the bounded
+JSON stream framer. Native readers and their ACK contracts are unchanged.
+
+The new source API is development-only until a new immutable module is released;
+it does not change the installed v0.3.0. Canonical extension contract:
+`chrono-docs/contracts/reader-transport.md`.
+
 ## Toolchain floor
 
 `go 1.24` — chrono-desk ships to a Big Sur MacBook and Go 1.25+ drops

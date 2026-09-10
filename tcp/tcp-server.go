@@ -57,11 +57,8 @@ func ServeListener(ctx context.Context, cfg ListenerConfig, pipeline *ingest.Pip
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if pipeline == nil {
-		return errors.New("publish pipeline is required")
-	}
-	if cfg.Adapter == nil {
-		return errors.New("adapter is required")
+	if err := validateInput(cfg, pipeline); err != nil {
+		return err
 	}
 	if strings.ContainsRune(cfg.Host, '\x00') || strings.ContainsRune(cfg.Port, '\x00') {
 		return errors.New("listener host and port must not contain NUL")
@@ -171,6 +168,11 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if err := validateInput(cfg, pipeline); err != nil {
+		logListenerError(cfg.Name, conn.RemoteAddr().String(), "config", err)
+		_ = conn.Close()
+		return
+	}
 	cfg = withListenerDefaults(cfg)
 	connCtx, cancelConn := context.WithCancel(ctx)
 	remoteAddr := conn.RemoteAddr().String()
@@ -198,7 +200,8 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 		}
 	}()
 
-	if streamAdapter, ok := cfg.Adapter.(JSONStreamAdapter); ok && streamAdapter.UseJSONStream() {
+	streamAdapter, stream := cfg.Adapter.(JSONStreamAdapter)
+	if cfg.FrameJSONStream || (stream && streamAdapter.UseJSONStream()) {
 		handleJSONStream(connCtx, drainCtx, conn, cfg, pipeline, counters, remoteAddr, pendingResults)
 		return
 	}
@@ -208,16 +211,19 @@ func HandleConnWithContext(ctx context.Context, conn net.Conn, cfg ListenerConfi
 		N: cfg.MaxLineLenBytes,
 	}
 	scan := bufio.NewScanner(lim)
-	scan.Buffer(make([]byte, 0, 4096), int(cfg.MaxLineLenBytes))
+	scan.Buffer(make([]byte, 0, min(int64(4096), cfg.MaxLineLenBytes)), int(cfg.MaxLineLenBytes))
 	for scan.Scan() {
 		if connCtx.Err() != nil {
 			break
 		}
-		input := strings.TrimSpace(scan.Text())
-		if input == "" {
+		input := scan.Text()
+		if strings.TrimSpace(input) == "" {
 			resetReadDeadline(conn, cfg.ReadTimeout)
 			lim.N = cfg.MaxLineLenBytes
 			continue
+		}
+		if cfg.FrameHandler == nil {
+			input = strings.TrimSpace(input)
 		}
 		if counters != nil {
 			counters.ReceivedTotal.Add(1)
@@ -268,6 +274,19 @@ func handleJSONStream(ctx, drainCtx context.Context, conn net.Conn, cfg Listener
 }
 
 func processInput(ctx, drainCtx context.Context, conn net.Conn, cfg ListenerConfig, pipeline *ingest.Pipeline, counters *telemetry.ListenerCounters, remoteAddr string, pendingResults chan<- pendingPublish, input []byte) bool {
+	if cfg.FrameHandler != nil {
+		if ctx.Err() != nil {
+			return false
+		}
+		started := time.Now()
+		if err := cfg.FrameHandler(ctx, input); err != nil {
+			recordPublishError(counters, started)
+			logListenerError(cfg.Name, remoteAddr, "capture", err)
+			return false
+		}
+		recordPublishSuccess(counters, started)
+		return true
+	}
 	messages, err := parseAdapterMessages(cfg.Adapter, input)
 	if err != nil {
 		if counters != nil {
@@ -317,6 +336,28 @@ func processInput(ctx, drainCtx context.Context, conn net.Conn, cfg ListenerConf
 		}
 	}
 	return true
+}
+
+func validateInput(cfg ListenerConfig, pipeline *ingest.Pipeline) error {
+	if cfg.FrameHandler != nil {
+		if cfg.Adapter != nil || pipeline != nil {
+			return errors.New("frame handler cannot be combined with adapter or pipeline")
+		}
+		if cfg.AckMode != AckModeNone {
+			return errors.New("raw frame handler requires ack mode none")
+		}
+		return nil
+	}
+	if cfg.FrameJSONStream {
+		return errors.New("frame JSON stream requires a frame handler")
+	}
+	if pipeline == nil {
+		return errors.New("publish pipeline is required")
+	}
+	if cfg.Adapter == nil {
+		return errors.New("adapter is required")
+	}
+	return nil
 }
 
 func parseAdapterMessages(adapter Adapter, input []byte) ([]AdapterMessage, error) {

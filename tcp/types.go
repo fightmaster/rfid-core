@@ -2,6 +2,7 @@ package tcp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"io"
 	"time"
@@ -53,6 +54,12 @@ type ListenerConfig struct {
 	MaxInFlight     int
 	MaxConnections  int
 	Metrics         *telemetry.Registry
+	// FrameHandler is an alternative to Adapter/pipeline for raw captures whose
+	// absolute time is not yet known. It must persist before returning, honor
+	// cancellation, and copy frame bytes if retaining them after the call.
+	// An error closes the connection. Raw readers must use AckModeNone.
+	FrameHandler    func(context.Context, []byte) error
+	FrameJSONStream bool
 }
 
 type AdapterRegistry map[string]Adapter
