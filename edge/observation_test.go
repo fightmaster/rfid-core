@@ -58,6 +58,7 @@ func TestRefusePartialFutureOrCorruptEnvelope(t *testing.T) {
 		"session":          func(e *ingest.Event) { e.SourceSessionID = "" },
 		"ack_injection":    func(e *ingest.Event) { e.SourceSessionID = "a\nb" },
 		"long_identity":    func(e *ingest.Event) { e.OriginInstanceID = strings.Repeat("a", 97) },
+		"long_system":      func(e *ingest.Event) { e.OriginSystem = strings.Repeat("a", 65) },
 		"time_mismatch":    func(e *ingest.Event) { e.Time++ },
 		"sub_millisecond":  func(e *ingest.Event) { e.RTC = "2026-09-10T12:00:00.123456Z" },
 		"hash":             func(e *ingest.Event) { e.ID = strings.Repeat("a", 32) },
@@ -122,6 +123,18 @@ func TestUnknownAdditiveFieldAndEquivalentRTCOffset(t *testing.T) {
 	event.RTC = "2026-09-10T16:00:00.123+04:00"
 	if err := Validate(event); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestOriginSystemStorageBoundary(t *testing.T) {
+	_, event := golden(t)
+	event.OriginSystem = strings.Repeat("a", 64)
+	if _, err := Encode(event); err != nil {
+		t.Fatal(err)
+	}
+	event.OriginSystem += "a"
+	if _, err := Encode(event); err == nil {
+		t.Fatal("accepted origin metadata that downstream storage would truncate")
 	}
 }
 

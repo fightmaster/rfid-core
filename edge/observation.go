@@ -76,6 +76,11 @@ func Validate(event ingest.Event) error {
 			return fmt.Errorf("invalid edge %s", name)
 		}
 	}
+	// Keep the wire interoperable with the existing origin-v1 contract at all
+	// recipients, rather than accepting metadata that a later hop must truncate.
+	if len(event.OriginSystem) > 64 {
+		return errors.New("edge origin_system exceeds 64 bytes")
+	}
 	if !validText(event.Board, 128, true) || !validText(event.PC, 128, false) ||
 		!validText(event.DeviceType, 64, false) || !validText(event.PlateID, 128, false) {
 		return errors.New("invalid edge device fields")

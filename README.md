@@ -71,6 +71,10 @@ an old receiver automatically ready. Canonical contract is
 `chrono-docs/contracts/edge-observation-v1.md`; the shared executable fixture is
 `edge/testdata/observation-v1.json`.
 
+The owned envelope bounds `origin_system` to 64 ASCII token bytes, matching the
+existing origin-v1 receivers. Other ACK/origin tokens remain bounded to 96 bytes.
+Validate this at the shared wire boundary, not after durable receiver acceptance.
+
 `ingest.RFIDReadID` centralizes the unchanged Feibot TCP/CSV formula and is also
 used by new antenna-aware plate sessions. `ingest.LegacyPlateReadID` is strictly
 for preserving historical plate identity during import. Neither helper changes
