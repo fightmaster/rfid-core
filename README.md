@@ -80,6 +80,17 @@ used by new antenna-aware plate sessions. `ingest.LegacyPlateReadID` is strictly
 for preserving historical plate identity during import. Neither helper changes
 existing native MyRace or Board behavior.
 
+## Unreleased shared sender (CHR-SIDE-002)
+
+`tcp.LineClient` provides shared single-owner sending for sidecar and the Desk
+edge relay. It writes the caller's already-encoded immutable bytes plus one LF,
+allows one in-flight frame, bounds ACK reads to 256 bytes, interrupts blocked
+I/O on context cancellation and reconnects once on a stale reused connection.
+Caller codecs select native `ok` or the source-scoped edge ACK; no parser or
+storage is embedded in the sender. A missing/wrong/oversized ACK is an error,
+not durable acceptance. Remote reply bodies are not included in errors.
+This additive API is unpublished; native listener ports and limits are unchanged.
+
 ## Toolchain floor
 
 `go 1.24` — chrono-desk ships to a Big Sur MacBook and Go 1.25+ drops
