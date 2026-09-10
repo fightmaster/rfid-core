@@ -59,6 +59,23 @@ The new source API is development-only until a new immutable module is released;
 it does not change the installed v0.3.0. Canonical extension contract:
 `chrono-docs/contracts/reader-transport.md`.
 
+## Unreleased edge observation v1 (CHR-SIDE-002)
+
+`edge.Encode/Decode/Validate` owns the stable normalized edge protocol, with
+explicit event/session/origin and clock evidence. `tcp.EdgeAdapter` uses the
+existing pipeline and returns a scoped `edge-v1 EVENT SESSION ID` ACK only after
+Publisher success. It is opt-in; never replace native ports with this adapter.
+The receiver Publisher must enforce event/session authorization, immutable
+duplicate-content checks and metadata persistence. This library does not make
+an old receiver automatically ready. Canonical contract is
+`chrono-docs/contracts/edge-observation-v1.md`; the shared executable fixture is
+`edge/testdata/observation-v1.json`.
+
+`ingest.RFIDReadID` centralizes the unchanged Feibot TCP/CSV formula and is also
+used by new antenna-aware plate sessions. `ingest.LegacyPlateReadID` is strictly
+for preserving historical plate identity during import. Neither helper changes
+existing native MyRace or Board behavior.
+
 ## Toolchain floor
 
 `go 1.24` — chrono-desk ships to a Big Sur MacBook and Go 1.25+ drops

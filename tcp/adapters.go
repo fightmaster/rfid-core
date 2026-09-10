@@ -155,7 +155,7 @@ func (a FeibotAdapter) parseRFID(raw json.RawMessage) (AdapterMessage, error) {
 	board := "Feibot:" + payload.DeviceCode
 	timeMillis := parsedTime.UnixMilli()
 	event := ingest.Event{
-		ID:         md5Hash(board + epc + strconv.FormatInt(timeMillis, 10) + strconv.Itoa(payload.ChannelID)),
+		ID:         ingest.RFIDReadID(board, epc, timeMillis, payload.ChannelID),
 		Status:     0,
 		Number:     0,
 		Time:       timeMillis,

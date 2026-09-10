@@ -69,6 +69,7 @@ func DefaultAdapters() AdapterRegistry {
 		"chrono_events_board": ChronoEventsBoardAdapter{},
 		"myrace_nano":         MyRaceNanoAdapter{Location: time.Local},
 		"feibot":              FeibotAdapter{},
+		"edge_observation_v1": EdgeAdapter{},
 	}
 }
 

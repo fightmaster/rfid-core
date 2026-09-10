@@ -27,4 +27,11 @@ type Event struct {
 	OriginSystem       string `json:"origin_system,omitempty"`
 	OriginInstanceID   string `json:"origin_instance_id,omitempty"`
 	OriginSequence     uint64 `json:"origin_sequence,omitempty"`
+
+	// Edge v1 is an opt-in owned transport, not a change to native readers.
+	EdgeVersion     int    `json:"edge_version,omitempty"`
+	SourceSessionID string `json:"source_session_id,omitempty"`
+	IdentityProfile string `json:"identity_profile,omitempty"`
+	ClockEvidenceID string `json:"clock_evidence_id,omitempty"`
+	ClockQuality    string `json:"clock_quality,omitempty"`
 }
