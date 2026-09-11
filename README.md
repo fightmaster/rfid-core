@@ -138,7 +138,11 @@ journal semantics.
 
 ## Release
 
-`0.4.0` is the prepared, **unpublished** CHR-SIDE-002 candidate in this branch.
+`0.4.1` is the prepared CHR-SIDE-002 release candidate in this branch. It includes
+the existing main-branch CI cache isolation fix. The `v0.4.0` tag was published
+to the GitHub mirror before GitLab rejected the divergent main-branch push;
+that tag remains immutable and is superseded, not moved. Protocol contracts
+are unchanged by this patch release.
 It contains edge observation v1, bounded raw-frame/batch capture, shared identity
 helpers and the shared line sender described above. Reader transport remains v1;
 native formats/ports and the Go 1.24 floor are unchanged. Updating `VERSION`
