@@ -25,6 +25,12 @@ func TestModuleReleaseIsSourceAddressed(t *testing.T) {
 	}
 
 	workflow := readRepositoryFile(t, ".gitlab-ci.yml")
+	if !strings.Contains(readRepositoryFile(t, ".gitignore"), "/.cache/") {
+		t.Fatal("CI caches must not change source identity")
+	}
+	if !strings.Contains(workflow, "git ls-files -z '*.go' | xargs -0 gofmt -l") {
+		t.Fatal("CI must format tracked sources, not downloaded module-cache fixtures")
+	}
 	for _, required := range []string{
 		"go test ./...",
 		"go test -race ./...",
